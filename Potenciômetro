@@ -1,6 +1,7 @@
 /*
   Snippet: Leitura Analógica (ADC) e Conversão de Tensão
   Placa: ESP32 (Qualquer modelo)
+  Vcc,S,GND
 */
 
 #define PINO_ADC 35 // Pino configurado como entrada analógica (ADC1)
