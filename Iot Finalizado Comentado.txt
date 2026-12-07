@@ -1,0 +1,503 @@
+#include <DHTesp.h>
+/* Biblioteca utilizada para fazer a comunicação com o sensor de temperatura
+ e umidade DHT22.*/
+
+/* ---------------------------------
+   Definição da Pinagem
+   ---------------------------------*/
+
+#define DHT_PIN 15
+// Pino conectado ao sinal (data) do sensor DHT22.
+
+#define LDR_PIN 16
+// Pino utilizado para realizar a leitura analógica do LDR.
+
+#define POT_PIN 8
+// Pino utilizado para ler o potenciômetro.
+
+#define BUTTON_PIN 40
+// Pino conectado ao botão.
+
+#define BUZZER_PIN 39
+// Pino conectado ao buzzer.
+
+#define RGB_R 35
+#define RGB_G 36
+#define RGB_B 37
+/*Pinos responsáveis pelos três canais do LED RGB:
+ RGB_R: Vermelho
+ RGB_G: Verde
+ RGB_B: Azul*/
+
+
+// Cria um objeto chamado "dht" para controlar o sensor DHT22.
+DHTesp dht;
+
+
+/* ---------------------------------
+   Calibração do LDR 
+   ---------------------------------*/
+
+const float GAMMA = 0.7;
+// Constante utilizada na conversão da resistência do LDR para o valor aproximado de luminosidade em Lux.
+
+const float RL10 = 50;
+// Resistência característica do LDR utilizada na fórmula de conversão para Lux.
+
+const float RESISTOR_DIVISOR = 10000.0;
+// Valor do resistor utilizado junto com o LDR no divisor de tensão: 10 kΩ.
+
+
+#define LIMITE_LUZ 50.0
+// Se a luminosidade medida for menor que 50 Lux, o ambiente será considerado escuro.
+
+#define temp_min 0.0
+#define temp_max 25.0
+// Define a faixa de temperatura entre 0 °C e 25 °C.
+
+/* ---------------------------------
+   Variáveis de Controle Botão
+   ---------------------------------*/
+
+volatile bool eventoBotao = false;
+/*Variável utilizada pela interrupção do botão, "volatile" indica que seu valor
+pode ser alteradopor uma interrupção a qualquer momento.*/
+
+bool sistemaLigado = true;
+/*Guarda o estado geral do sistema.
+ true: sistema ligado
+ false: sistema desligado.*/ 
+
+bool ledLigado = false;
+/* Guarda o estado da lâmpada RGB.
+ true: lâmpada ligada
+ false: lâmpada desligada.*/
+
+unsigned long ultimoBotao = 0;
+/*Armazena o momento em que o botão foi acionado pela última vez.
+ É utilizado para evitar que um único pressionamento seja interpretado várias vezes.*/ 
+
+
+/* ---------------------------------
+   Função da Interrupção Botão
+   ---------------------------------*/
+
+void IRAM_ATTR interrupcaoBotao() {
+/*Esta função é executada automaticamente quando o botão detecta uma 
+mudança FALLING, ou seja, quando o botão é pressionado considerando o INPUT_PULLUP.*/
+
+  eventoBotao = true;
+  // Apenas informa ao programa principal que o botão foi acionado.
+}
+
+
+/* ---------------------------------
+   Função Cor do Led RGB
+   ---------------------------------*/
+
+void definirCor(int vermelho, int verde, int azul) {
+
+  // Define a intensidade do canal vermelho.
+  analogWrite(RGB_R, vermelho);
+
+  // Define a intensidade do canal verde.
+  analogWrite(RGB_G, verde);
+
+  // Define a intensidade do canal azul.
+  analogWrite(RGB_B, azul);
+}
+
+
+/* ---------------------------------
+   Função Desligar Led RGB
+   ---------------------------------*/
+
+void desligarRGB() {
+/* Coloca todos os canais RGB em 0.
+Como nenhum canal recebe intensidade, o LED fica apagado.*/
+  definirCor(0, 0, 0);
+
+  // Atualiza a variável que informa que a lâmpada está desligada.
+  ledLigado = false;
+}
+
+
+/* ---------------------------------
+   Função Controlar Cor Led RGB
+   ---------------------------------*/
+
+void controlarCor(int valorPot) {
+
+/*Como esta função só é chamada quando o ambiente está escuro,
+significa que a lâmpada será ligada.*/
+  ledLigado = true;
+
+
+  // ------------------------------
+  // Potenciômetro em faixa baixa
+  // ------------------------------
+
+  if (valorPot < 1365) {
+
+    // Potenciômetro em valor baixo:
+    // lâmpada fica vermelha.
+    definirCor(255, 0, 0);
+  }
+
+
+  // ------------------------------
+  // Potenciômetro em faixa média
+  // ------------------------------
+
+  else if (valorPot < 2730) {
+
+    // Potenciômetro em valor intermediário:
+    // vermelho + verde = amarelo.
+    definirCor(255, 255, 0);
+  }
+
+
+  // ------------------------------
+  // Potenciômetro em faixa alta
+  // ------------------------------
+
+  else {
+
+  // Potenciômetro em valor alto:
+  // lâmpada fica azul.
+    definirCor(0, 0, 255);
+  }
+}
+
+
+void setup() {
+
+  // Inicia a comunicação serial a 115200 bits/s.
+  // Permite visualizar informações no Monitor Serial.
+  Serial.begin(115200);
+
+
+  // Inicializa o sensor DHT22 conectado ao pino definido.
+  dht.setup(DHT_PIN, DHTesp::DHT22);
+
+  // Configura o LDR como entrada.
+  pinMode(LDR_PIN, INPUT);
+
+  // Configura o potenciômetro como entrada.
+  pinMode(POT_PIN, INPUT);
+
+  // Configura o botão como entrada utilizando resistorde pull-up interno.
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  // Configura o buzzer como saída.
+  pinMode(BUZZER_PIN, OUTPUT);
+
+
+  // Configura os três canais do LED RGB como saída.
+  pinMode(RGB_R, OUTPUT);
+  pinMode(RGB_G, OUTPUT);
+  pinMode(RGB_B, OUTPUT);
+
+
+  //Configura a interrupção do botão.
+  attachInterrupt(
+    digitalPinToInterrupt(BUTTON_PIN),
+    // identifica a interrupção correspondente ao pino.
+
+    interrupcaoBotao,
+    // função executada quando ocorre a interrupção.
+    FALLING
+    /* a interrupção acontece quando o sinal passa de HIGH
+     para LOW, que ocorre quando o botão é pressionado usando INPUT_PULLUP.*/
+  );
+
+  // Garante que a lâmpada RGB comece desligada.
+  desligarRGB();
+  // Garante que o buzzer comece desligado.
+  noTone(BUZZER_PIN);
+
+
+  // Exibe mensagem no monitor serial quando sistema é iniciado 
+  Serial.println();
+  Serial.println("------------------------------------");
+  Serial.println("     LAMPADA INTELIGENTE");
+  Serial.println("------------------------------------");
+  Serial.println("Sistema iniciado");
+  Serial.println();
+}
+
+
+// Início do Loop 
+
+void loop() {
+
+
+/* ---------------------------------
+   Verificação do Botão 
+   ---------------------------------*/
+
+  if (eventoBotao) {
+
+    // Limpa o evento para que ele não seja processado novamente.
+    eventoBotao = false;
+
+    /* Verifica se já passaram mais de 300 ms desde o último acionamento. Evitando que pequenos
+    ruídos elétricos do botão sejam interpretados como vários apertos.*/
+    if (millis() - ultimoBotao > 300) {
+
+      // Inverte o estado do sistema:
+      // true: false
+      // false: true
+      sistemaLigado = !sistemaLigado;
+
+      // Guarda o instante do acionamento.
+      ultimoBotao = millis();
+
+
+      /* ---------------------------------
+          Caso Sistema Ligado 
+          ---------------------------------*/
+
+      if (sistemaLigado) {
+
+        Serial.println("\nSistema Reativado\n");
+      }
+
+
+      /* ---------------------------------
+          Caso Sistema Desligado 
+          ---------------------------------*/
+
+      else {
+
+        Serial.println("\nSistema Interrompido\n");
+
+        // Desliga a lâmpada RGB.
+        desligarRGB();
+
+        // Desliga o buzzer.
+        noTone(BUZZER_PIN);
+      }
+    }
+  }
+
+
+  /* ---------------------------------
+     Leitura Sensor DHT22
+     ---------------------------------*/
+
+  // Realiza a leitura de temperatura e umidade do DHT22.
+  TempAndHumidity dados = dht.getTempAndHumidity();
+
+  // Retira apenas o valor da temperatura da estrutura retornada.
+  float temperatura = dados.temperature;
+
+
+  // Verifica se a leitura da temperatura apresentou erro.
+  if (isnan(temperatura)) {
+
+    Serial.println("ERRO: Nao foi possivel ler o DHT22!");
+
+    // Aguarda 2 segundos antes de tentar novamente.
+    delay(2000);
+
+    return;
+    // Encerra esta execução do loop e começa outra.
+  }
+
+
+  /* ---------------------------------
+     Leitura e Conversão do LDR
+     ---------------------------------*/
+
+  // Lê o valor analógico do LDR
+  // Em um ADC de 12 bits, o valor varia aproximadamente de 0 até 4095.
+  int analogValue = analogRead(LDR_PIN);
+
+
+  // Converte o valor do ADC para uma tensão entre 0 e 3,3 V.
+  float voltage = analogValue / 4095.0 * 3.3;
+
+
+  /* ---------------------------------
+     Trava de Segurança
+     ---------------------------------*/
+
+  // Evita que a tensão seja igual a zero, o que causaria uma divisão por zero na fórmula.
+  if (voltage <= 0)
+    voltage = 0.001;
+
+
+  // Evita que a tensão seja exatamente 3,3 V, também prevenindo valores problemáticos na fórmula.
+  if (voltage >= 3.3)
+    voltage = 3.29;
+
+  /* ---------------------------------
+     Cálculo Resistência LDR 
+     ---------------------------------*/
+
+  // Calcula a resistência aproximada do LDR a partir da tensão medida no divisor de tensão.
+  float resistance =
+    RESISTOR_DIVISOR * (3.3 - voltage) / voltage;
+
+  /* ---------------------------------
+     Conversão para Lux
+     ---------------------------------*/
+
+  // Utiliza a relação matemática entre resistência do LDR e luminosidade para obter uma estimativa em Lux.
+  float lux =
+    pow(
+      RL10 * 1e3 * pow(10, GAMMA) / resistance,
+      (1.0 / GAMMA)
+    );
+
+
+  /* ---------------------------------
+     Leitura Potenciômetro
+     ---------------------------------*/
+
+  // Lê o valor analógico do potenciômetro, esse valor será usado para determinar a cor da lâmpada.
+  int valorPot = analogRead(POT_PIN);
+
+
+  /* ---------------------------------
+     Exibição Monitor Serial
+     ---------------------------------*/
+
+  Serial.println("\n------------------------------------");
+
+  // Mostra se o sistema está ligado ou desligado.
+  Serial.print("Sistema: ");
+
+  if (sistemaLigado) {
+    Serial.println("On");
+  } else {
+    Serial.println("Off");
+  }
+
+
+  // Mostra se a lâmpada RGB está ligada ou desligada.
+  Serial.print("Lâmpada: ");
+
+  if (ledLigado) {
+    Serial.println("On");
+  } else {
+    Serial.println("Off");
+  }
+
+
+  // Mostra a temperatura medida pelo DHT22.
+  Serial.print("\nTemperatura: ");
+  Serial.print(temperatura);
+  Serial.println(" °C");
+
+
+  // Mostra a luminosidade calculada.
+  Serial.print("Luminosidade: ");
+  Serial.print(lux);
+  Serial.println(" Lux");
+
+
+  // Mostra o valor bruto lido pelo potenciômetro.
+  Serial.print("Potenciometro: ");
+  Serial.println(valorPot);
+
+  Serial.print("\n");
+
+
+  /* ---------------------------------
+     Verificação do Sistema
+     ---------------------------------*/
+
+  if (!sistemaLigado) {
+
+    // Mantém a lâmpada desligada.
+    desligarRGB();
+
+    // Mantém o buzzer desligado.
+    noTone(BUZZER_PIN);
+
+    // Aguarda 2 segundos.
+    delay(2000);
+
+    // Volta para o início do loop.
+    return;
+  }
+
+
+  /* ---------------------------------
+     Verificação de Temperatura
+     ---------------------------------*/
+
+  // Verifica se a temperatura está fora da faixa segura.
+
+  bool temperaturaPerigosa =
+    (temperatura < temp_min || temperatura > temp_max);
+  // Se qualquer uma dessas condições for verdadeira, a temperatura é considerada perigosa.
+
+  /* ---------------------------------
+     Situação de Perigo
+     ---------------------------------*/
+
+  if (temperaturaPerigosa) {
+
+    Serial.println();
+    Serial.println("Perigo! Desligar!");
+
+
+    // Em situação de perigo, a lâmpada é desligada.
+    desligarRGB();
+
+
+    // O buzzer é acionado com uma frequência de 1000 Hz, funcionando como um alerta sonoro.
+    tone(BUZZER_PIN, 1000);
+  }
+
+  /* ---------------------------------
+     Temperatura Normal
+     ---------------------------------*/
+
+  else {
+
+    // Como a temperatura está segura, o buzzer é desligado.
+    noTone(BUZZER_PIN);
+
+
+  /* ---------------------------------
+     Verificação de Luminosidade
+     ---------------------------------*/
+
+    // Verifica se a luminosidade está abaixo do limite definido.
+    if (lux < LIMITE_LUZ) {
+
+      // O ambiente está escuro.
+      Serial.println("Ambiente escuro.");
+
+      // A lâmpada deve ser ligada.
+      Serial.println("Lâmpada Acesa.");
+
+      // A cor da lâmpada é definida de acordo com a posição do potenciômetro.
+      controlarCor(valorPot);
+    }
+
+
+  /* ---------------------------------
+     Ambiente Claro
+     ---------------------------------*/
+
+    else {
+
+      // O ambiente possui luminosidade suficiente.
+      Serial.println("Ambiente claro.");
+
+      // A lâmpada permanece desligada.
+      Serial.println("Lâmpada desligada.");
+
+      desligarRGB();
+    }
+  }
+
+
+  // Aguarda 2 segundos antes de realizar uma nova leitura.
+  delay(2000);
+}
