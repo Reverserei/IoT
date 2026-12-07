@@ -1,0 +1,27 @@
+/*
+  Snippet: Leitura Analógica (ADC) e Conversão de Tensão
+  Placa: ESP32 (Qualquer modelo)
+*/
+
+#define PINO_ADC 35 // Pino configurado como entrada analógica (ADC1)
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PINO_ADC, INPUT);
+}
+
+void loop() {
+  // Lê o valor digital bruto (0 a 4095)
+  int leituraBruta = analogRead(PINO_ADC);
+  
+  // Converte para a tensão real aplicada no pino (Ex: baseada na referência de 3.3V)
+  float tensao = (leituraBruta / 4095.0) * 3.3;
+  
+  Serial.print("Bruto ADC: ");
+  Serial.print(leituraBruta);
+  Serial.print(" | Tensao: ");
+  Serial.print(tensao);
+  Serial.println(" V");
+  
+  delay(200); // Delay apenas para visualização no monitor
+}

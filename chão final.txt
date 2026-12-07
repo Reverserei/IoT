@@ -1,0 +1,217 @@
+// =====================================================
+//  ESP32 CHÃO DE FÁBRICA  -  ESP32 DevKit (ESP32-WROOM)
+//  Placa no Arduino IDE: "ESP32 Dev Module"
+// =====================================================
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_now.h>
+#include <DHTesp.h>
+
+// Protótipo antecipado para impedir a criação de protótipos automáticos antes de <esp_now.h>
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+void OnDataSent(const wifi_tx_info_t *tx_info, esp_now_send_status_t status);
+#else
+void OnDataSent(const uint8_t *mac_addr, esp_now_send_status_t status);
+#endif
+
+// ==========================================
+// PINOS (ESP32 DevKit)
+// ==========================================
+// LDR em pino ADC1 (GPIO 32-39). ADC2 NÃO funciona com Wi-Fi/ESP-NOW ligado.
+const int PIN_LDR          = 34;  // Entrada analógica (somente entrada)
+const int PIN_DHT          = 27;  // Dados do DHT11
+
+// Ultrassônico 1 (Nível do Tanque)
+const int PIN_TRIG_TANQUE  = 18;
+const int PIN_ECHO_TANQUE  = 19;  
+
+// Ultrassônico 2 (Presença)
+const int PIN_TRIG_PRES    = 23;
+const int PIN_ECHO_PRES    = 22;  
+
+// LEDs de status do tanque
+const int PIN_LED_TANQUE_VERDE    = 25;  // Nível OK (>= 20%)
+const int PIN_LED_TANQUE_VERMELHO = 26;  // Nível baixo (< 20%)
+
+// LEDs de status da comunicação ESP-NOW
+const int PIN_LED_COM_AMARELO     = 32;  // Sucesso na transmissão
+const int PIN_LED_COM_VERMELHO    = 33;  // Falha na transmissão
+
+// ==========================================
+// PARÂMETROS
+// ==========================================
+DHTesp dht;   // biblioteca DHTesp (beegee_tokyo)
+
+const float ALTURA_TANQUE_VAZIO = 20.0;   // cm (sensor -> fundo)
+const float ALTURA_TANQUE_CHEIO = 2.0;    // cm (sensor -> superfície com tanque cheio)
+const float DISTANCIA_LIMITE_PRESENCA = 50.0; // cm
+
+// ==========================================
+// MAC DO ESP32 DE MONITORAMENTO
+// ==========================================
+uint8_t enderecoMonitoramento[] = {0x28, 0x05, 0xA5, 0x31, 0x09, 0x60};
+
+// Pacote de dados empacotado (packed)
+typedef struct __attribute__((packed)) {
+  float    nivel_tinta;   // %
+  float    temperatura;   // °C
+  float    umidade;       // %
+  int      luminosidade;  // 0-4095 (valor analógico)
+  uint8_t  presenca;      // 0 ou 1
+  uint32_t timestamp;     // millis()
+} Pacote;
+
+Pacote dadosEnviar;
+esp_now_peer_info_t peerInfo;
+
+volatile bool statusEnvioSucesso = false;
+volatile bool callbackConcluido  = false;
+
+// Implementation da callback compatível com ESP32 Core v2.x e v3.x
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+void OnDataSent(const wifi_tx_info_t *tx_info, esp_now_send_status_t status) {
+#else
+void OnDataSent(const uint8_t *mac_addr, esp_now_send_status_t status) {
+#endif
+  statusEnvioSucesso = (status == ESP_NOW_SEND_SUCCESS);
+  callbackConcluido = true;
+}
+
+// ==========================================
+// SENSORES
+// ==========================================
+int lerLuminosidade() {
+  return analogRead(PIN_LDR);   // 0-4095
+}
+
+float medirDistanciaCm(int trig, int echo) {
+  digitalWrite(trig, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trig, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+
+  long duracao = pulseIn(echo, HIGH, 30000);
+  return duracao * 0.0343 / 2.0;   // 0 se não houve eco
+}
+
+float lerNivelTanque() {
+  float distanciaCm = medirDistanciaCm(PIN_TRIG_TANQUE, PIN_ECHO_TANQUE);
+
+  if (distanciaCm == 0 || distanciaCm > ALTURA_TANQUE_VAZIO) {
+    distanciaCm = ALTURA_TANQUE_VAZIO;
+  }
+
+  float pct = ((ALTURA_TANQUE_VAZIO - distanciaCm) /
+               (ALTURA_TANQUE_VAZIO - ALTURA_TANQUE_CHEIO)) * 100.0;
+  return constrain(pct, 0.0, 100.0);
+}
+
+uint8_t lerPresenca() {
+  float d = medirDistanciaCm(PIN_TRIG_PRES, PIN_ECHO_PRES);
+  return (d > 0 && d <= DISTANCIA_LIMITE_PRESENCA) ? 1 : 0;
+}
+
+// ==========================================
+// SETUP
+// ==========================================
+void setup() {
+  Serial.begin(115200);
+  delay(500);
+
+  pinMode(PIN_LDR, INPUT);
+  pinMode(PIN_TRIG_TANQUE, OUTPUT);
+  pinMode(PIN_ECHO_TANQUE, INPUT);
+  pinMode(PIN_TRIG_PRES, OUTPUT);
+  pinMode(PIN_ECHO_PRES, INPUT);
+
+  pinMode(PIN_LED_TANQUE_VERDE, OUTPUT);
+  pinMode(PIN_LED_TANQUE_VERMELHO, OUTPUT);
+  pinMode(PIN_LED_COM_AMARELO, OUTPUT);
+  pinMode(PIN_LED_COM_VERMELHO, OUTPUT);
+
+  dht.setup(PIN_DHT, DHTesp::DHT11);
+
+  WiFi.mode(WIFI_STA);
+  Serial.print("MAC desta placa (chao de fabrica): ");
+  Serial.println(WiFi.macAddress());
+
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("Erro ao inicializar ESP-NOW!");
+    return;
+  }
+
+  esp_now_register_send_cb(OnDataSent);
+
+  memcpy(peerInfo.peer_addr, enderecoMonitoramento, 6);
+  peerInfo.channel = 0;
+  peerInfo.encrypt = false;
+
+  if (esp_now_add_peer(&peerInfo) != ESP_OK) {
+    Serial.println("Falha ao adicionar Peer!");
+    return;
+  }
+
+  Serial.println("--- ESP32 DevKit Chao de Fabrica (ESP-NOW ativo) ---");
+}
+
+// ==========================================
+// LOOP
+// ==========================================
+void loop() {
+  float nivelTanque = lerNivelTanque();
+  float temp = dht.getTemperature();
+  float umid = dht.getHumidity();
+  if (isnan(temp)) temp = 0.0;
+  if (isnan(umid)) umid = 0.0;
+
+  int lum = lerLuminosidade();
+  uint8_t presenca = lerPresenca();
+
+  dadosEnviar.nivel_tinta  = nivelTanque;
+  dadosEnviar.temperatura  = temp;
+  dadosEnviar.umidade      = umid;
+  dadosEnviar.luminosidade = lum;
+  dadosEnviar.presenca     = presenca;
+  dadosEnviar.timestamp    = millis();
+
+  // LEDs do tanque
+  if (nivelTanque < 20.0) {
+    digitalWrite(PIN_LED_TANQUE_VERDE, LOW);
+    digitalWrite(PIN_LED_TANQUE_VERMELHO, HIGH);
+    Serial.println("Alerta! Nivel de tinta baixo.");
+  } else {
+    digitalWrite(PIN_LED_TANQUE_VERDE, HIGH);
+    digitalWrite(PIN_LED_TANQUE_VERMELHO, LOW);
+  }
+
+  // Envio ESP-NOW (aguarda o callback para saber o resultado real)
+  callbackConcluido = false;
+  esp_err_t result = esp_now_send(enderecoMonitoramento, (uint8_t *)&dadosEnviar, sizeof(dadosEnviar));
+
+  unsigned long t0 = millis();
+  while (result == ESP_OK && !callbackConcluido && millis() - t0 < 100) {
+    delay(1);
+  }
+
+  if (result == ESP_OK && callbackConcluido && statusEnvioSucesso) {
+    digitalWrite(PIN_LED_COM_VERMELHO, LOW);
+    digitalWrite(PIN_LED_COM_AMARELO, HIGH);
+    delay(200);
+    digitalWrite(PIN_LED_COM_AMARELO, LOW);
+
+    Serial.printf("Pacote enviado com sucesso: {nivel=%.0f%%, temp=%.0fC, umidade=%.0f%%, luz=%d, presenca=%d}\n",
+                  nivelTanque, temp, umid, lum, presenca);
+  } else {
+    digitalWrite(PIN_LED_COM_AMARELO, LOW);
+    digitalWrite(PIN_LED_COM_VERMELHO, HIGH);
+    delay(200);
+    digitalWrite(PIN_LED_COM_VERMELHO, LOW);
+
+    Serial.printf("Falha no envio ESPNOW: {nivel=%.0f%%, temp=%.0fC, umidade=%.0f%%, luz=%d, presenca=%d}\n",
+                  nivelTanque, temp, umid, lum, presenca);
+  }
+
+  Serial.println("----------------------------------------------");
+  delay(1800);
+}
