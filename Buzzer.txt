@@ -6,16 +6,28 @@ void setup() {
 }
 
 void loop() {
-  Serial.println("Bipe grave (1000 Hz)");
-  tone(PIN_BUZZER, 1000); // Inicia som a 1000 Hz
-  delay(300);
-  noTone(PIN_BUZZER);     // Silencia
-  delay(200);
-
-  Serial.println("Bipe agudo (2000 Hz)");
-  tone(PIN_BUZZER, 2000); // Inicia som a 2000 Hz
-  delay(300);
-  noTone(PIN_BUZZER);     // Silencia
+  // --- TESTE 1: Nível lógico ALTO contínuo ---
+  Serial.println("\n[Teste 1] Sinal continuo (HIGH) por 1s...");
+  Serial.println("-> Se apitar direto: ATIVO | Se ficar mudo: PASSIVO");
+  
+  pinMode(PIN_BUZZER, OUTPUT); // Garante controle direto do pino após noTone()
+  digitalWrite(PIN_BUZZER, HIGH);
+  delay(1000);
+  digitalWrite(PIN_BUZZER, LOW);
 
   delay(1500);
+
+  // --- TESTE 2: Variação de frequência (Dó - Mi - Sol) ---
+  Serial.println("\n[Teste 2] Tocando 3 notas diferentes...");
+  Serial.println("-> Se mudar o tom (Do-Mi-Sol): PASSIVO | Se for o mesmo apito: ATIVO");
+
+  int notas[] = {523, 659, 784}; // Frequências em Hz (C5, E5, G5)
+  for (int i = 0; i < 3; i++) {
+    tone(PIN_BUZZER, notas[i]);
+    delay(350);
+    noTone(PIN_BUZZER);
+    delay(150);
+  }
+
+  delay(2500);
 }
