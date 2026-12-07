@@ -1,0 +1,31 @@
+const int PIN_TRIG = 5;
+const int PIN_ECHO = 18;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_TRIG, OUTPUT);
+  pinMode(PIN_ECHO, INPUT);
+}
+
+void loop() {
+  // Garante pulso limpo no TRIG
+  digitalWrite(PIN_TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(PIN_TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(PIN_TRIG, LOW);
+
+  // Lê o tempo de retorno do eco (timeout de 30 ms ~ 5 metros)
+  long duracao = pulseIn(PIN_ECHO, HIGH, 30000);
+
+  if (duracao == 0) {
+    Serial.println("Fora de alcance ou sensor desconectado.");
+  } else {
+    float distanciaCm = (duracao * 0.0343) / 2.0;
+    Serial.print("Distancia: ");
+    Serial.print(distanciaCm, 1);
+    Serial.println(" cm");
+  }
+
+  delay(500);
+}

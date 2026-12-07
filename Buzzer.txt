@@ -1,0 +1,21 @@
+const int PIN_BUZZER = 17;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_BUZZER, OUTPUT);
+}
+
+void loop() {
+  Serial.println("Bipe grave (1000 Hz)");
+  tone(PIN_BUZZER, 1000); // Inicia som a 1000 Hz
+  delay(300);
+  noTone(PIN_BUZZER);     // Silencia
+  delay(200);
+
+  Serial.println("Bipe agudo (2000 Hz)");
+  tone(PIN_BUZZER, 2000); // Inicia som a 2000 Hz
+  delay(300);
+  noTone(PIN_BUZZER);     // Silencia
+
+  delay(1500);
+}

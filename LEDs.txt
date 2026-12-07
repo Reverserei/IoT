@@ -1,0 +1,40 @@
+const int LED_COMUM = 4;
+const int LED_R = 13;
+const int LED_G = 14;
+const int LED_B = 16;
+
+void definirCorRGB(int r, int g, int b) {
+  analogWrite(LED_R, r);
+  analogWrite(LED_G, g);
+  analogWrite(LED_B, b);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_COMUM, OUTPUT);
+  pinMode(LED_R, OUTPUT);
+  pinMode(LED_G, OUTPUT);
+  pinMode(LED_B, OUTPUT);
+}
+
+void loop() {
+  Serial.println("LED Comum: LIGADO | RGB: Vermelho");
+  digitalWrite(LED_COMUM, HIGH);
+  definirCorRGB(255, 0, 0);
+  delay(1000);
+
+  Serial.println("LED Comum: DESLIGADO | RGB: Verde");
+  digitalWrite(LED_COMUM, LOW);
+  definirCorRGB(0, 255, 0);
+  delay(1000);
+
+  Serial.println("LED Comum: LIGADO | RGB: Azul");
+  digitalWrite(LED_COMUM, HIGH);
+  definirCorRGB(0, 0, 255);
+  delay(1000);
+
+  Serial.println("LED Comum: DESLIGADO | RGB: Roxo");
+  digitalWrite(LED_COMUM, LOW);
+  definirCorRGB(180, 0, 255);
+  delay(1000);
+}
